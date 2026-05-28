@@ -1,0 +1,280 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  admin
+  manager
+  rep
+}
+
+enum LeadStage {
+  new
+  contacted
+  interested
+  demo_scheduled
+  demo_done
+  negotiation
+  trial
+  onboarded
+  not_interested
+  dropped
+  lost
+}
+
+enum LeadSource {
+  meta
+  google
+  referral
+  cold_outreach
+  website
+  csv
+  manual
+}
+
+enum DemoMode {
+  online
+  offline
+}
+
+enum DemoStatus {
+  scheduled
+  done
+  no_show
+  cancelled
+}
+
+enum TaskStatus {
+  open
+  done
+}
+
+enum BillingCycle {
+  monthly
+  quarterly
+  yearly
+  one_time
+}
+
+enum DealStatus {
+  active
+  paused
+  cancelled
+}
+
+enum DocumentType {
+  proposal
+  agreement
+  invoice
+  other
+}
+
+enum TemplateChannel {
+  whatsapp
+  email
+  call
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(rep)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  leads         Lead[]         @relation("AssignedLeads")
+  demos         Demo[]         @relation("AssignedDemos")
+  tasks         Task[]         @relation("AssignedTasks")
+  activities    Activity[]
+  notifications Notification[]
+  documents     Document[]         @relation("UploadedDocuments")
+  templates     Template[]         @relation("CreatedTemplates")
+  pushSubs      PushSubscription[]
+  attendance    Attendance[]
+}
+
+model Lead {
+  id          String     @id @default(uuid())
+  slug        String     @unique
+  teacherName String
+  coachingName String
+  mobile      String
+  secondaryMobile String?
+  altMobile   String?
+  email       String?
+  numStudents Int        @default(0)
+  city        String?
+  area        String?
+  address     String?
+  source      LeadSource @default(manual)
+  stage       LeadStage  @default(new)
+  notes       String?
+  assignedToId String?
+  assignedTo   User?     @relation("AssignedLeads", fields: [assignedToId], references: [id])
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  activities Activity[]
+  demos      Demo[]
+  tasks      Task[]
+  deals      Deal[]
+  documents  Document[]
+
+  @@index([stage])
+  @@index([source])
+  @@index([assignedToId])
+}
+
+model Activity {
+  id        String   @id @default(uuid())
+  leadId    String
+  lead      Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  type      String
+  message   String
+  createdAt DateTime @default(now())
+
+  @@index([leadId])
+}
+
+model Demo {
+  id          String     @id @default(uuid())
+  slug        String     @unique
+  leadId      String
+  lead        Lead       @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  scheduledAt DateTime
+  mode        DemoMode   @default(online)
+  status      DemoStatus @default(scheduled)
+  notes       String?
+  assignedToId String?
+  assignedTo   User?     @relation("AssignedDemos", fields: [assignedToId], references: [id])
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([leadId])
+}
+
+model Task {
+  id          String     @id @default(uuid())
+  leadId      String?
+  lead        Lead?      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  title       String
+  dueAt       DateTime?
+  status      TaskStatus @default(open)
+  assignedToId String?
+  assignedTo   User?     @relation("AssignedTasks", fields: [assignedToId], references: [id])
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@index([leadId])
+  @@index([assignedToId])
+}
+
+model Plan {
+  id           String       @id @default(uuid())
+  name         String
+  price        Int
+  billingCycle BillingCycle @default(monthly)
+  active       Boolean      @default(true)
+  createdAt    DateTime     @default(now())
+
+  deals Deal[]
+}
+
+model Deal {
+  id           String       @id @default(uuid())
+  slug         String       @unique
+  leadId       String
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  planId       String?
+  plan         Plan?        @relation(fields: [planId], references: [id])
+  amount       Int
+  billingCycle BillingCycle @default(monthly)
+  startDate    DateTime     @default(now())
+  status       DealStatus   @default(active)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([leadId])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Setting {
+  id    Int    @id @default(1)
+  data  Json
+}
+
+model Document {
+  id           String       @id @default(uuid())
+  leadId       String
+  lead         Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  type         DocumentType @default(other)
+  name         String
+  path         String
+  url          String?
+  size         Int          @default(0)
+  mime         String?
+  uploadedById String?
+  uploadedBy   User?        @relation("UploadedDocuments", fields: [uploadedById], references: [id])
+  createdAt    DateTime     @default(now())
+
+  @@index([leadId])
+}
+
+model Template {
+  id          String          @id @default(uuid())
+  name        String
+  channel     TemplateChannel @default(whatsapp)
+  subject     String?
+  body        String
+  createdById String?
+  createdBy   User?           @relation("CreatedTemplates", fields: [createdById], references: [id])
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([channel])
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Attendance {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  checkInAt  DateTime  @default(now())
+  checkOutAt DateTime?
+  day        String
+
+  @@index([userId])
+  @@index([day])
+}
